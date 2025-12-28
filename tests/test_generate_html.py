@@ -71,6 +71,17 @@ class TestGenerateHtml:
         assert (output_dir / "index.html").exists()
         assert not (output_dir / "page-001.html").exists()
 
+    def test_groups_assistant_turns_and_tools(self, output_dir):
+        """Test that assistant turns are grouped and tool replies are merged."""
+        fixture_path = Path(__file__).parent / "sample_session.json"
+        generate_html(fixture_path, output_dir, github_repo="example/project")
+
+        index_html = (output_dir / "index.html").read_text(encoding="utf-8")
+        assert 'class="assistant-turn"' in index_html
+        assert 'data-fold-type="thinking"' in index_html
+        assert 'data-fold-type="command"' in index_html
+        assert "tool-reply" not in index_html
+
     def test_generates_index_html(self, output_dir, snapshot_html):
         """Test index.html generation."""
         fixture_path = Path(__file__).parent / "sample_session.json"

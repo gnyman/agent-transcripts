@@ -116,9 +116,18 @@
 <div class="tool-result{{ error_class }}"><div class="truncatable"><div class="truncatable-content">{{ content_html|safe }}</div><button class="expand-btn">Show more</button></div></div>
 {%- endmacro %}
 
+{# Tool call (combined use + result) - content_html is pre-rendered so needs |safe #}
+{% macro tool_call(tool_name, input_html, results_html, is_error, tool_id) %}
+{%- set error_class = ' tool-call-error' if is_error else '' -%}
+<details class="foldable tool-call{{ error_class }}" data-fold-type="command" data-tool-id="{{ tool_id }}"><summary>Tool: {{ tool_name }}</summary><div class="tool-call-body">
+{{ input_html|safe }}
+{{ results_html|safe }}
+</div></details>
+{%- endmacro %}
+
 {# Thinking block - content_html is pre-rendered markdown so needs |safe #}
 {% macro thinking(content_html) %}
-<div class="thinking"><div class="thinking-label">Thinking</div>{{ content_html|safe }}</div>
+<details class="foldable thinking" data-fold-type="thinking"><summary>Thinking</summary><div class="foldable-content">{{ content_html|safe }}</div></details>
 {%- endmacro %}
 
 {# Assistant text - content_html is pre-rendered markdown so needs |safe #}
@@ -149,6 +158,16 @@
 {# Message wrapper - content_html is pre-rendered so needs |safe #}
 {% macro message(role_class, role_label, msg_id, timestamp, content_html) %}
 <div class="message {{ role_class }}" id="{{ msg_id }}"><div class="message-header"><span class="role-label">{{ role_label }}</span><a href="#{{ msg_id }}" class="timestamp-link"><time datetime="{{ timestamp }}" data-timestamp="{{ timestamp }}">{{ timestamp }}</time></a></div><div class="message-content">{{ content_html|safe }}</div></div>
+{%- endmacro %}
+
+{# Assistant turn wrapper - content_html is pre-rendered so needs |safe #}
+{% macro assistant_turn(content_html) %}
+<details class="assistant-turn" data-fold-type="answer" open><summary>Assistant response</summary><div class="assistant-turn-body"><div class="turn-controls" role="group" aria-label="Turn controls">
+<button type="button" class="fold-btn" data-fold-scope="turn" data-fold-target="thinking" data-fold-action="expand">Expand thinking</button>
+<button type="button" class="fold-btn" data-fold-scope="turn" data-fold-target="thinking" data-fold-action="collapse">Collapse thinking</button>
+<button type="button" class="fold-btn" data-fold-scope="turn" data-fold-target="command" data-fold-action="expand">Expand commands</button>
+<button type="button" class="fold-btn" data-fold-scope="turn" data-fold-target="command" data-fold-action="collapse">Collapse commands</button>
+</div>{{ content_html|safe }}</div></details>
 {%- endmacro %}
 
 {# Continuation wrapper - content_html is pre-rendered so needs |safe #}

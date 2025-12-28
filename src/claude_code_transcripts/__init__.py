@@ -863,6 +863,65 @@ def render_bash_tool(tool_input, tool_id):
     return _macros.bash_tool(command, description, tool_id)
 
 
+def render_tool_result_block(content, is_error):
+    """Render tool results with commit detection and formatting."""
+    # Check for git commits and render with styled cards
+    if isinstance(content, str):
+        commits_found = list(COMMIT_PATTERN.finditer(content))
+        if commits_found:
+            # Build commit cards + remaining content
+            parts = []
+            last_end = 0
+            for match in commits_found:
+                # Add any content before this commit
+                before = content[last_end : match.start()].strip()
+                if before:
+                    parts.append(f"<pre>{html.escape(before)}</pre>")
+
+                commit_hash = match.group(1)
+                commit_msg = match.group(2)
+                parts.append(_macros.commit_card(commit_hash, commit_msg, _github_repo))
+                last_end = match.end()
+
+            # Add any remaining content after last commit
+            after = content[last_end:].strip()
+            if after:
+                parts.append(f"<pre>{html.escape(after)}</pre>")
+
+            content_html = "".join(parts)
+        else:
+            content_html = f"<pre>{html.escape(content)}</pre>"
+    elif isinstance(content, list) or is_json_like(content):
+        content_html = format_json(content)
+    else:
+        content_html = format_json(content)
+    return _macros.tool_result(content_html, is_error)
+
+
+def render_tool_call(tool_name, tool_input, tool_id, results, is_error):
+    input_html = ""
+    if tool_input is not None:
+        if tool_name == "TodoWrite":
+            input_html = render_todo_write(tool_input, tool_id)
+        elif tool_name == "Write":
+            input_html = render_write_tool(tool_input, tool_id)
+        elif tool_name == "Edit":
+            input_html = render_edit_tool(tool_input, tool_id)
+        elif tool_name == "Bash":
+            input_html = render_bash_tool(tool_input, tool_id)
+        else:
+            description = tool_input.get("description", "")
+            display_input = {k: v for k, v in tool_input.items() if k != "description"}
+            input_json = json.dumps(display_input, indent=2, ensure_ascii=False)
+            input_html = _macros.tool_use(tool_name, description, input_json, tool_id)
+
+    results_html = "".join(
+        render_tool_result_block(result["content"], result["is_error"])
+        for result in results
+    )
+    return _macros.tool_call(tool_name, input_html, results_html, is_error, tool_id)
+
+
 def render_content_block(block):
     if not isinstance(block, dict):
         return f"<p>{html.escape(str(block))}</p>"
@@ -882,55 +941,12 @@ def render_content_block(block):
         tool_name = block.get("name", "Unknown tool")
         tool_input = block.get("input", {})
         tool_id = block.get("id", "")
-        if tool_name == "TodoWrite":
-            return render_todo_write(tool_input, tool_id)
-        if tool_name == "Write":
-            return render_write_tool(tool_input, tool_id)
-        if tool_name == "Edit":
-            return render_edit_tool(tool_input, tool_id)
-        if tool_name == "Bash":
-            return render_bash_tool(tool_input, tool_id)
-        description = tool_input.get("description", "")
-        display_input = {k: v for k, v in tool_input.items() if k != "description"}
-        input_json = json.dumps(display_input, indent=2, ensure_ascii=False)
-        return _macros.tool_use(tool_name, description, input_json, tool_id)
+        return render_tool_call(tool_name, tool_input, tool_id, [], False)
     elif block_type == "tool_result":
         content = block.get("content", "")
         is_error = block.get("is_error", False)
-
-        # Check for git commits and render with styled cards
-        if isinstance(content, str):
-            commits_found = list(COMMIT_PATTERN.finditer(content))
-            if commits_found:
-                # Build commit cards + remaining content
-                parts = []
-                last_end = 0
-                for match in commits_found:
-                    # Add any content before this commit
-                    before = content[last_end : match.start()].strip()
-                    if before:
-                        parts.append(f"<pre>{html.escape(before)}</pre>")
-
-                    commit_hash = match.group(1)
-                    commit_msg = match.group(2)
-                    parts.append(
-                        _macros.commit_card(commit_hash, commit_msg, _github_repo)
-                    )
-                    last_end = match.end()
-
-                # Add any remaining content after last commit
-                after = content[last_end:].strip()
-                if after:
-                    parts.append(f"<pre>{html.escape(after)}</pre>")
-
-                content_html = "".join(parts)
-            else:
-                content_html = f"<pre>{html.escape(content)}</pre>"
-        elif isinstance(content, list) or is_json_like(content):
-            content_html = format_json(content)
-        else:
-            content_html = format_json(content)
-        return _macros.tool_result(content_html, is_error)
+        result = {"content": content, "is_error": is_error}
+        return render_tool_call("Tool result", None, "", [result], is_error)
     else:
         return format_json(block)
 
@@ -955,6 +971,142 @@ def render_assistant_message(message_data):
 
 def make_msg_id(timestamp):
     return f"msg-{timestamp.replace(':', '-').replace('.', '-')}"
+
+
+def _normalize_message_content(message_data):
+    content = message_data.get("content", "")
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}] if content else []
+    if isinstance(content, list):
+        return content
+    return []
+
+
+def _collect_assistant_blocks(entries):
+    blocks = []
+    tool_calls = {}
+    last_tool_call = None
+    for entry in entries:
+        message_data = entry["message"]
+        for block in _normalize_message_content(message_data):
+            if not isinstance(block, dict):
+                blocks.append({"type": "text", "text": str(block)})
+                continue
+            block_type = block.get("type", "")
+            if block_type == "tool_use":
+                tool_name = block.get("name", "Unknown tool")
+                tool_input = block.get("input", {})
+                tool_id = block.get("id", "")
+                tool_call = {
+                    "type": "tool_call",
+                    "name": tool_name,
+                    "input": tool_input,
+                    "id": tool_id,
+                    "results": [],
+                    "is_error": False,
+                }
+                blocks.append(tool_call)
+                if tool_id:
+                    tool_calls[tool_id] = tool_call
+                last_tool_call = tool_call
+            elif block_type == "tool_result":
+                result = {
+                    "content": block.get("content", ""),
+                    "is_error": block.get("is_error", False),
+                }
+                tool_use_id = block.get("tool_use_id") or block.get("id")
+                target = tool_calls.get(tool_use_id)
+                if target is None:
+                    target = last_tool_call
+                if target is not None and target["type"] == "tool_call":
+                    target["results"].append(result)
+                    if result["is_error"]:
+                        target["is_error"] = True
+                else:
+                    tool_call = {
+                        "type": "tool_call",
+                        "name": "Tool result",
+                        "input": None,
+                        "id": tool_use_id or "",
+                        "results": [result],
+                        "is_error": result["is_error"],
+                    }
+                    blocks.append(tool_call)
+                    last_tool_call = tool_call
+            else:
+                blocks.append(block)
+    return blocks
+
+
+def render_assistant_turn(entries, timestamp):
+    blocks = _collect_assistant_blocks(entries)
+    content_html = "".join(
+        (
+            render_tool_call(
+                block.get("name", "Tool"),
+                block.get("input"),
+                block.get("id", ""),
+                block.get("results", []),
+                block.get("is_error", False),
+            )
+            if block.get("type") == "tool_call"
+            else render_content_block(block)
+        )
+        for block in blocks
+    )
+    if not content_html.strip():
+        return ""
+    msg_id = make_msg_id(timestamp)
+    turn_html = _macros.assistant_turn(content_html)
+    return _macros.message("assistant", "Assistant", msg_id, timestamp, turn_html)
+
+
+def render_user_message(message_data, timestamp):
+    content_html = render_user_message_content(message_data)
+    if not content_html.strip():
+        return ""
+    msg_id = make_msg_id(timestamp)
+    return _macros.message("user", "User", msg_id, timestamp, content_html)
+
+
+def render_conversation_messages(messages, wrap_continuation=False):
+    rendered = []
+    assistant_entries = []
+    assistant_timestamp = None
+
+    def flush_assistant():
+        nonlocal assistant_timestamp
+        if assistant_entries:
+            turn_html = render_assistant_turn(assistant_entries, assistant_timestamp)
+            if turn_html:
+                rendered.append(turn_html)
+        assistant_entries.clear()
+        assistant_timestamp = None
+
+    for log_type, message_json, timestamp in messages:
+        if not message_json:
+            continue
+        try:
+            message_data = json.loads(message_json)
+        except json.JSONDecodeError:
+            continue
+        if log_type == "user" and not is_tool_result_message(message_data):
+            flush_assistant()
+            user_html = render_user_message(message_data, timestamp)
+            if user_html:
+                rendered.append(user_html)
+        else:
+            if assistant_timestamp is None:
+                assistant_timestamp = timestamp
+            assistant_entries.append(
+                {"log_type": log_type, "message": message_data, "timestamp": timestamp}
+            )
+    flush_assistant()
+
+    if wrap_continuation and rendered:
+        rendered[0] = _macros.continuation(rendered[0])
+
+    return rendered
 
 
 def analyze_conversation(messages):
@@ -1049,21 +1201,24 @@ def render_message(log_type, message_json, timestamp):
     except json.JSONDecodeError:
         return ""
     if log_type == "user":
-        content_html = render_user_message_content(message_data)
-        # Check if this is a tool result message
         if is_tool_result_message(message_data):
-            role_class, role_label = "tool-reply", "Tool reply"
-        else:
-            role_class, role_label = "user", "User"
-    elif log_type == "assistant":
-        content_html = render_assistant_message(message_data)
-        role_class, role_label = "assistant", "Assistant"
-    else:
-        return ""
-    if not content_html.strip():
-        return ""
-    msg_id = make_msg_id(timestamp)
-    return _macros.message(role_class, role_label, msg_id, timestamp, content_html)
+            return render_assistant_turn(
+                [
+                    {
+                        "log_type": log_type,
+                        "message": message_data,
+                        "timestamp": timestamp,
+                    }
+                ],
+                timestamp,
+            )
+        return render_user_message(message_data, timestamp)
+    if log_type == "assistant":
+        return render_assistant_turn(
+            [{"log_type": log_type, "message": message_data, "timestamp": timestamp}],
+            timestamp,
+        )
+    return ""
 
 
 CSS = """
@@ -1074,13 +1229,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 h1 { font-size: 1.5rem; margin-bottom: 24px; padding-bottom: 8px; border-bottom: 2px solid var(--user-border); }
 .header-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 2px solid var(--user-border); padding-bottom: 8px; margin-bottom: 24px; }
 .header-row h1 { border-bottom: none; padding-bottom: 0; margin-bottom: 0; flex: 1; min-width: 200px; }
+.fold-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+.fold-btn { padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.12); background: var(--card-bg); color: var(--text-muted); cursor: pointer; font-size: 0.8rem; }
+.fold-btn:hover { background: rgba(0,0,0,0.06); color: var(--text-color); }
 .message { margin-bottom: 16px; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
 .message.user { background: var(--user-bg); border-left: 4px solid var(--user-border); }
 .message.assistant { background: var(--card-bg); border-left: 4px solid var(--assistant-border); }
-.message.tool-reply { background: #fff8e1; border-left: 4px solid #ff9800; }
-.tool-reply .role-label { color: #e65100; }
-.tool-reply .tool-result { background: transparent; padding: 0; margin: 0; }
-.tool-reply .tool-result .truncatable.truncated::after { background: linear-gradient(to bottom, transparent, #fff8e1); }
 .message-header { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; background: rgba(0,0,0,0.03); font-size: 0.85rem; }
 .role-label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 .user .role-label { color: var(--user-border); }
@@ -1092,8 +1246,21 @@ time { color: var(--text-muted); font-size: 0.8rem; }
 .message-content { padding: 16px; }
 .message-content p { margin: 0 0 12px 0; }
 .message-content p:last-child { margin-bottom: 0; }
-.thinking { background: var(--thinking-bg); border: 1px solid var(--thinking-border); border-radius: 8px; padding: 12px; margin: 12px 0; font-size: 0.9rem; color: var(--thinking-text); }
-.thinking-label { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: #f57c00; margin-bottom: 8px; }
+.assistant-turn { border-radius: 10px; border: 1px solid rgba(0,0,0,0.08); background: rgba(0,0,0,0.02); }
+.assistant-turn > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; background: rgba(0,0,0,0.04); border-radius: 10px; }
+.assistant-turn > summary::-webkit-details-marker { display: none; }
+.assistant-turn > summary { list-style: none; }
+.assistant-turn[open] > summary { border-bottom: 1px solid rgba(0,0,0,0.08); border-radius: 10px 10px 0 0; }
+.assistant-turn-body { padding: 12px; }
+.turn-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.foldable { border-radius: 8px; overflow: hidden; margin: 12px 0; }
+.foldable > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
+.foldable > summary::-webkit-details-marker { display: none; }
+.foldable > summary { list-style: none; }
+.foldable[open] > summary { border-bottom: 1px solid rgba(0,0,0,0.08); }
+.foldable-content { padding: 12px; }
+.thinking { background: var(--thinking-bg); border: 1px solid var(--thinking-border); font-size: 0.9rem; color: var(--thinking-text); }
+.thinking > summary { color: #f57c00; background: rgba(255, 193, 7, 0.2); }
 .thinking p { margin: 8px 0; }
 .assistant-text { margin: 8px 0; }
 .tool-use { background: var(--tool-bg); border: 1px solid var(--tool-border); border-radius: 8px; padding: 12px; margin: 12px 0; }
@@ -1102,6 +1269,16 @@ time { color: var(--text-muted); font-size: 0.8rem; }
 .tool-description { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 8px; font-style: italic; }
 .tool-result { background: var(--tool-result-bg); border-radius: 8px; padding: 12px; margin: 12px 0; }
 .tool-result.tool-error { background: var(--tool-error-bg); }
+.tool-call { background: var(--tool-bg); border: 1px solid var(--tool-border); }
+.tool-call > summary { color: var(--tool-border); background: rgba(156, 39, 176, 0.08); }
+.tool-call.tool-call-error { background: var(--tool-error-bg); border-color: #ef9a9a; }
+.tool-call.tool-call-error > summary { color: #c62828; background: rgba(244, 67, 54, 0.08); }
+.tool-call-body { padding: 12px; display: grid; gap: 12px; }
+.tool-call .tool-use,
+.tool-call .tool-result,
+.tool-call .file-tool,
+.tool-call .todo-list { margin: 0; border: 0; box-shadow: none; background: transparent; padding: 0; }
+.tool-call .tool-result.tool-error { background: transparent; }
 .file-tool { border-radius: 8px; padding: 12px; margin: 12px 0; }
 .write-tool { background: linear-gradient(135deg, #e3f2fd 0%, #e8f5e9 100%); border: 1px solid #4caf50; }
 .edit-tool { background: linear-gradient(135deg, #fff3e0 0%, #fce4ec 100%); border: 1px solid #ff9800; }
@@ -1145,7 +1322,6 @@ pre code { background: none; padding: 0; }
 .truncatable.truncated .truncatable-content { max-height: 200px; overflow: hidden; }
 .truncatable.truncated::after { content: ''; position: absolute; bottom: 32px; left: 0; right: 0; height: 60px; background: linear-gradient(to bottom, transparent, var(--card-bg)); pointer-events: none; }
 .message.user .truncatable.truncated::after { background: linear-gradient(to bottom, transparent, var(--user-bg)); }
-.message.tool-reply .truncatable.truncated::after { background: linear-gradient(to bottom, transparent, #fff8e1); }
 .tool-use .truncatable.truncated::after { background: linear-gradient(to bottom, transparent, var(--tool-bg)); }
 .tool-result .truncatable.truncated::after { background: linear-gradient(to bottom, transparent, var(--tool-result-bg)); }
 .expand-btn { display: none; width: 100%; padding: 8px 16px; margin-top: 4px; background: rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.1); border-radius: 6px; cursor: pointer; font-size: 0.85rem; color: var(--text-muted); }
@@ -1233,6 +1409,34 @@ document.querySelectorAll('.truncatable').forEach(function(wrapper) {
             else { wrapper.classList.remove('expanded'); wrapper.classList.add('truncated'); btn.textContent = 'Show more'; }
         });
     }
+});
+
+function setFoldState(root, target, open) {
+    var selectorMap = {
+        answer: '.assistant-turn',
+        thinking: 'details.foldable[data-fold-type="thinking"]',
+        command: 'details.foldable[data-fold-type="command"]'
+    };
+    var selector = selectorMap[target];
+    if (!selector) return;
+    root.querySelectorAll(selector).forEach(function(details) {
+        details.open = open;
+    });
+}
+
+document.querySelectorAll('[data-fold-action]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+        var action = btn.getAttribute('data-fold-action');
+        var target = btn.getAttribute('data-fold-target');
+        var scope = btn.getAttribute('data-fold-scope');
+        var root = document;
+        if (scope === 'turn') {
+            var turn = btn.closest('.assistant-turn');
+            if (!turn) return;
+            root = turn;
+        }
+        setFoldState(root, target, action === 'expand');
+    });
 });
 """
 
@@ -1406,14 +1610,11 @@ def generate_html(json_path, output_dir, github_repo=None, paginate=False):
     if not paginate:
         messages_html = []
         for conv in conversations:
-            is_first = True
-            for log_type, message_json, timestamp in conv["messages"]:
-                msg_html = render_message(log_type, message_json, timestamp)
-                if msg_html:
-                    if is_first and conv.get("is_continuation"):
-                        msg_html = f'<details class="continuation"><summary>Session continuation summary</summary>{msg_html}</details>'
-                    messages_html.append(msg_html)
-                is_first = False
+            messages_html.extend(
+                render_conversation_messages(
+                    conv["messages"], wrap_continuation=conv.get("is_continuation")
+                )
+            )
         page_template = get_template("page.html")
         page_content = page_template.render(
             css=CSS,
@@ -1436,15 +1637,11 @@ def generate_html(json_path, output_dir, github_repo=None, paginate=False):
         page_convs = conversations[start_idx:end_idx]
         messages_html = []
         for conv in page_convs:
-            is_first = True
-            for log_type, message_json, timestamp in conv["messages"]:
-                msg_html = render_message(log_type, message_json, timestamp)
-                if msg_html:
-                    # Wrap continuation summaries in collapsed details
-                    if is_first and conv.get("is_continuation"):
-                        msg_html = f'<details class="continuation"><summary>Session continuation summary</summary>{msg_html}</details>'
-                    messages_html.append(msg_html)
-                is_first = False
+            messages_html.extend(
+                render_conversation_messages(
+                    conv["messages"], wrap_continuation=conv.get("is_continuation")
+                )
+            )
         pagination_html = generate_pagination_html(page_num, total_pages)
         page_template = get_template("page.html")
         page_content = page_template.render(
@@ -1889,14 +2086,11 @@ def generate_html_from_session_data(
     if not paginate:
         messages_html = []
         for conv in conversations:
-            is_first = True
-            for log_type, message_json, timestamp in conv["messages"]:
-                msg_html = render_message(log_type, message_json, timestamp)
-                if msg_html:
-                    if is_first and conv.get("is_continuation"):
-                        msg_html = f'<details class="continuation"><summary>Session continuation summary</summary>{msg_html}</details>'
-                    messages_html.append(msg_html)
-                is_first = False
+            messages_html.extend(
+                render_conversation_messages(
+                    conv["messages"], wrap_continuation=conv.get("is_continuation")
+                )
+            )
         page_template = get_template("page.html")
         page_content = page_template.render(
             css=CSS,
@@ -1919,15 +2113,11 @@ def generate_html_from_session_data(
         page_convs = conversations[start_idx:end_idx]
         messages_html = []
         for conv in page_convs:
-            is_first = True
-            for log_type, message_json, timestamp in conv["messages"]:
-                msg_html = render_message(log_type, message_json, timestamp)
-                if msg_html:
-                    # Wrap continuation summaries in collapsed details
-                    if is_first and conv.get("is_continuation"):
-                        msg_html = f'<details class="continuation"><summary>Session continuation summary</summary>{msg_html}</details>'
-                    messages_html.append(msg_html)
-                is_first = False
+            messages_html.extend(
+                render_conversation_messages(
+                    conv["messages"], wrap_continuation=conv.get("is_continuation")
+                )
+            )
         pagination_html = generate_pagination_html(page_num, total_pages)
         page_template = get_template("page.html")
         page_content = page_template.render(
