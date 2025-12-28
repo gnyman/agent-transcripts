@@ -61,10 +61,28 @@ def output_dir():
 class TestGenerateHtml:
     """Tests for the main generate_html function."""
 
+    def test_default_generates_single_page(self, output_dir):
+        """Test that default output is a single page without pagination."""
+        fixture_path = Path(__file__).parent / "sample_session.json"
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
+
+        assert (output_dir / "index.html").exists()
+        assert not (output_dir / "page-001.html").exists()
+
     def test_generates_index_html(self, output_dir, snapshot_html):
         """Test index.html generation."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
         assert index_html == snapshot_html
@@ -72,7 +90,12 @@ class TestGenerateHtml:
     def test_generates_page_001_html(self, output_dir, snapshot_html):
         """Test page-001.html generation."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         page_html = (output_dir / "page-001.html").read_text(encoding="utf-8")
         assert page_html == snapshot_html
@@ -80,7 +103,12 @@ class TestGenerateHtml:
     def test_generates_page_002_html(self, output_dir, snapshot_html):
         """Test page-002.html generation (continuation page)."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         page_html = (output_dir / "page-002.html").read_text(encoding="utf-8")
         assert page_html == snapshot_html
@@ -108,7 +136,7 @@ class TestGenerateHtml:
         output_dir = tmp_path / "output"
         output_dir.mkdir()
 
-        generate_html(jsonl_file, output_dir)
+        generate_html(jsonl_file, output_dir, paginate=True)
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
         # Should have 1 prompt, not 0
@@ -1035,7 +1063,7 @@ class TestParseSessionFile:
     def test_jsonl_generates_html(self, output_dir, snapshot_html):
         """Test that JSONL files can be converted to HTML."""
         fixture_path = Path(__file__).parent / "sample_session.jsonl"
-        generate_html(fixture_path, output_dir)
+        generate_html(fixture_path, output_dir, paginate=True)
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
         assert "hello world" in index_html.lower()
@@ -1466,7 +1494,12 @@ class TestSearchFeature:
     def test_search_box_in_index_html(self, output_dir):
         """Test that search box is present in index.html."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
 
@@ -1480,7 +1513,12 @@ class TestSearchFeature:
     def test_search_modal_in_index_html(self, output_dir):
         """Test that search modal dialog is present in index.html."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
 
@@ -1492,7 +1530,12 @@ class TestSearchFeature:
     def test_search_javascript_present(self, output_dir):
         """Test that search JavaScript functionality is present."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
 
@@ -1506,7 +1549,12 @@ class TestSearchFeature:
     def test_search_css_present(self, output_dir):
         """Test that search CSS styles are present."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
 
@@ -1518,7 +1566,12 @@ class TestSearchFeature:
     def test_search_box_hidden_by_default_in_css(self, output_dir):
         """Test that search box is hidden by default (for progressive enhancement)."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
 
@@ -1531,7 +1584,12 @@ class TestSearchFeature:
     def test_search_total_pages_available(self, output_dir):
         """Test that total_pages is available to JavaScript for fetching."""
         fixture_path = Path(__file__).parent / "sample_session.json"
-        generate_html(fixture_path, output_dir, github_repo="example/project")
+        generate_html(
+            fixture_path,
+            output_dir,
+            github_repo="example/project",
+            paginate=True,
+        )
 
         index_html = (output_dir / "index.html").read_text(encoding="utf-8")
 
