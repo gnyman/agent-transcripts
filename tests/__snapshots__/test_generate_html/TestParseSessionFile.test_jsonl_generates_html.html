@@ -30,7 +30,7 @@ time { color: var(--text-muted); font-size: 0.8rem; }
 .message-content p { margin: 0 0 12px 0; }
 .message-content p:last-child { margin-bottom: 0; }
 .assistant-turn { border-radius: 10px; border: 1px solid rgba(0,0,0,0.08); background: rgba(0,0,0,0.02); }
-.assistant-turn > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; background: rgba(0,0,0,0.04); border-radius: 10px; }
+.assistant-turn > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; background: rgba(0,0,0,0.04); border-radius: 10px; min-height: 16px; }
 .assistant-turn > summary::-webkit-details-marker { display: none; }
 .assistant-turn > summary { list-style: none; }
 .assistant-turn[open] > summary { border-bottom: 1px solid rgba(0,0,0,0.08); border-radius: 10px 10px 0 0; }
@@ -42,6 +42,10 @@ time { color: var(--text-muted); font-size: 0.8rem; }
 .foldable > summary { list-style: none; }
 .foldable[open] > summary { border-bottom: 1px solid rgba(0,0,0,0.08); }
 .foldable-content { padding: 12px; }
+.assistant-turn > summary::before,
+.foldable > summary::before { content: "▸"; display: inline-block; margin-right: 8px; transition: transform 0.15s ease; }
+.assistant-turn[open] > summary::before,
+.foldable[open] > summary::before { transform: rotate(90deg); }
 .thinking { background: var(--thinking-bg); border: 1px solid var(--thinking-border); font-size: 0.9rem; color: var(--thinking-text); }
 .thinking > summary { color: #f57c00; background: rgba(255, 193, 7, 0.2); }
 .thinking p { margin: 8px 0; }

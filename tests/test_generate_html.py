@@ -81,6 +81,7 @@ class TestGenerateHtml:
         assert 'data-fold-type="thinking"' in index_html
         assert 'data-fold-type="command"' in index_html
         assert "tool-reply" not in index_html
+        assert "Assistant response</summary>" not in index_html
 
     def test_generates_index_html(self, output_dir, snapshot_html):
         """Test index.html generation."""
