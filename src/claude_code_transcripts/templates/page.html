@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 
-{% block title %}Claude Code transcript{% if paginate %} - page {{ page_num }}{% endif %}{% endblock %}
+{% block title %}{{ transcript_title }}{% if paginate %} - page {{ page_num }}{% endif %}{% endblock %}
 
 {% block content %}
         {% if paginate -%}
-        <h1><a href="index.html" style="color: inherit; text-decoration: none;">Claude Code transcript</a> - page {{ page_num }}/{{ total_pages }}</h1>
+        <h1><a href="index.html" style="color: inherit; text-decoration: none;">{{ transcript_title }}</a> - page {{ page_num }}/{{ total_pages }}</h1>
         {{ pagination_html|safe }}
         {{ messages_html|safe }}
         {{ pagination_html|safe }}
         {%- else -%}
-        <h1>Claude Code transcript</h1>
+        <h1>{{ transcript_title }}</h1>
         {{ messages_html|safe }}
         {%- endif %}
 {%- endblock %}
